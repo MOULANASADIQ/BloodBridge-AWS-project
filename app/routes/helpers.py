@@ -1,11 +1,35 @@
-"""Authentication and role-based authorization helpers."""
+"""Authentication, validation, and role-based authorization helpers."""
 
+import re
 from functools import wraps
 from typing import Any, Callable
 
 from flask import flash, redirect, session, url_for
 
 from app.models import get_store
+
+MOBILE_REGEX = re.compile(r"^\d{10}$")
+
+
+def validate_mobile_number(phone: str) -> bool:
+    """Return True if phone is an exact 10-digit numeric mobile number."""
+    return bool(MOBILE_REGEX.fullmatch(phone.strip()))
+
+
+def validate_password_strength(password: str) -> list[str]:
+    """Return missing password strength requirements; empty list means strong."""
+    missing: list[str] = []
+    if len(password) < 8:
+        missing.append("at least 8 characters")
+    if not any(c.isupper() for c in password):
+        missing.append("1 uppercase letter (A-Z)")
+    if not any(c.islower() for c in password):
+        missing.append("1 lowercase letter (a-z)")
+    if not any(c.isdigit() for c in password):
+        missing.append("1 number (0-9)")
+    if not any(not c.isalnum() and not c.isspace() for c in password):
+        missing.append("1 special character (@#$%^&*...)")
+    return missing
 
 
 def get_current_user() -> dict[str, Any] | None:

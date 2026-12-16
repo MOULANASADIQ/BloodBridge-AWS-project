@@ -4,7 +4,11 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from werkzeug.security import check_password_hash
 
 from app.models import get_store
-from app.routes.helpers import get_current_user
+from app.routes.helpers import (
+    get_current_user,
+    validate_mobile_number,
+    validate_password_strength,
+)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -15,6 +19,8 @@ def register():
         return redirect(url_for("main.dashboard"))
 
     blood_groups = current_app.config["BLOOD_GROUPS"]
+    form_data: dict[str, str] = {}
+
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip().lower()
@@ -24,22 +30,43 @@ def register():
         phone = request.form.get("phone", "").strip()
         city = request.form.get("city", "").strip()
 
+        form_data = {
+            "name": name,
+            "email": email,
+            "role": role,
+            "blood_group": blood_group,
+            "phone": phone,
+            "city": city,
+        }
+
         if role not in ("donor", "recipient"):
             flash("Self-registration is available for donors and recipients.", "danger")
-            return render_template("register.html", blood_groups=blood_groups)
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
 
-        if not name or not email or len(password) < 6:
-            flash("Name, valid email, and password (min 6 chars) are required.", "danger")
-            return render_template("register.html", blood_groups=blood_groups)
+        if not name or not email:
+            flash("Full name and email address are required.", "danger")
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
+
+        if not validate_mobile_number(phone):
+            flash("Mobile number must be an exact 10-digit number (digits only).", "danger")
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
+
+        missing_pw = validate_password_strength(password)
+        if missing_pw:
+            flash(
+                "Password must contain: " + ", ".join(missing_pw) + ".",
+                "danger",
+            )
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
 
         if blood_group not in blood_groups:
             flash("Please select a valid blood group.", "danger")
-            return render_template("register.html", blood_groups=blood_groups)
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
 
         store = get_store()
         if store.get_user_by_email(email):
             flash("An account with this email already exists.", "warning")
-            return render_template("register.html", blood_groups=blood_groups)
+            return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
 
         user = store.create_user(
             {
@@ -59,7 +86,7 @@ def register():
         flash(f"Welcome to BloodBridge, {user['name']}!", "success")
         return redirect(url_for("main.dashboard"))
 
-    return render_template("register.html", blood_groups=blood_groups)
+    return render_template("register.html", blood_groups=blood_groups, form_data=form_data)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])

@@ -2,25 +2,26 @@
 {% block title %}Register{% endblock %}
 
 {% block content %}
+{% set fd = form_data | default({}) %}
 <div class="auth-wrapper">
   <div class="card auth-card">
     <h2>Create BloodBridge Account</h2>
     <p class="muted">Join as a blood donor or recipient to coordinate life-saving donations.</p>
-    <form method="post" class="form-stack mt-lg">
+    <form id="register-form" method="post" class="form-stack mt-lg">
       <div>
         <span style="display:block;font-size:0.88rem;font-weight:650;color:var(--text-soft);margin-bottom:8px;">
           Select Account Role
         </span>
         <div class="role-selector">
           <label class="role-option">
-            <input type="radio" name="role" value="donor" checked>
+            <input type="radio" name="role" value="donor" {% if fd.get('role', 'donor') == 'donor' %}checked{% endif %}>
             <div class="role-card">
               <strong>Blood Donor</strong>
               <span>Schedule donations &amp; get emergency alerts</span>
             </div>
           </label>
           <label class="role-option">
-            <input type="radio" name="role" value="recipient">
+            <input type="radio" name="role" value="recipient" {% if fd.get('role') == 'recipient' %}checked{% endif %}>
             <div class="role-card">
               <strong>Recipient / Hospital</strong>
               <span>Submit requests &amp; track blood availability</span>
@@ -31,36 +32,54 @@
 
       <label>
         Full Name
-        <input type="text" name="name" required placeholder="Jane Doe">
+        <input type="text" name="name" required placeholder="Jane Doe" value="{{ fd.get('name', '') }}">
       </label>
       <label>
         Email Address
-        <input type="email" name="email" required placeholder="jane@example.com">
+        <input type="email" name="email" required placeholder="jane@example.com" value="{{ fd.get('email', '') }}">
       </label>
       <div class="form-row">
         <label>
           Blood Group
           <select name="blood_group" required>
             {% for bg in blood_groups %}
-              <option value="{{ bg }}">{{ bg }}</option>
+              <option value="{{ bg }}" {% if fd.get('blood_group') == bg %}selected{% endif %}>{{ bg }}</option>
             {% endfor %}
           </select>
         </label>
         <label>
-          Phone Number
-          <input type="tel" name="phone" placeholder="+1-555-0199">
+          Mobile Number (10 digits)
+          <input id="reg-phone" type="tel" name="phone" required inputmode="numeric"
+                 pattern="\d{10}" minlength="10" maxlength="10"
+                 title="Enter an exact 10-digit mobile number"
+                 placeholder="9876543210" value="{{ fd.get('phone', '') }}">
+          <span id="phone-hint" class="field-hint">0 / 10 digits required</span>
         </label>
       </div>
       <label>
         City
-        <input type="text" name="city" placeholder="Seattle">
+        <input type="text" name="city" placeholder="Seattle" value="{{ fd.get('city', '') }}">
       </label>
       <label>
-        Password (min 6 characters)
+        Strong Password
         <div class="password-wrap">
-          <input type="password" name="password" minlength="6" required>
+          <input id="reg-password" type="password" name="password" minlength="8" required
+                 placeholder="e.g. Blood@123" autocomplete="new-password">
           <button type="button" class="pw-toggle" data-pw-toggle>Show</button>
         </div>
+        <div class="pw-strength-wrap">
+          <div class="pw-strength-track">
+            <div id="pw-strength-fill" class="pw-strength-fill"></div>
+          </div>
+          <span id="pw-strength-label" class="field-hint">Enter a strong password</span>
+        </div>
+        <ul id="pw-checklist" class="pw-checklist">
+          <li class="pw-rule" data-rule="length">At least 8 characters</li>
+          <li class="pw-rule" data-rule="upper">1 uppercase letter (A-Z)</li>
+          <li class="pw-rule" data-rule="lower">1 lowercase letter (a-z)</li>
+          <li class="pw-rule" data-rule="number">1 number (0-9)</li>
+          <li class="pw-rule" data-rule="special">1 special character (@#$%^&amp;*...)</li>
+        </ul>
       </label>
       <button type="submit" class="btn btn-primary btn-block">Register Account</button>
     </form>

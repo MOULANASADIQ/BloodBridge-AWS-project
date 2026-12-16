@@ -62,9 +62,9 @@ def test_donor_registration_scheduling_and_rbac(client):
             "name": "Alice Donor",
             "email": "alice@example.com",
             "blood_group": "O-",
-            "phone": "555-0101",
+            "phone": "9876543210",
             "city": "Seattle",
-            "password": "secret123",
+            "password": "Secret@123",
         },
         follow_redirects=True,
     )
@@ -102,9 +102,9 @@ def test_emergency_request_and_admin_fulfillment_flow(client):
             "name": "Bob Donor",
             "email": "bob@example.com",
             "blood_group": "O+",
-            "phone": "555-0102",
+            "phone": "9876543211",
             "city": "Austin",
-            "password": "secret123",
+            "password": "Secret@123",
         },
     )
     client.post("/auth/logout")
@@ -117,9 +117,9 @@ def test_emergency_request_and_admin_fulfillment_flow(client):
             "name": "City Hospital",
             "email": "hospital@example.com",
             "blood_group": "O+",
-            "phone": "555-0199",
+            "phone": "9876543212",
             "city": "Austin",
-            "password": "secret123",
+            "password": "Secret@123",
         },
     )
     req_res = client.post(
@@ -130,7 +130,7 @@ def test_emergency_request_and_admin_fulfillment_flow(client):
             "urgency": "emergency",
             "hospital_name": "Austin General",
             "city": "Austin",
-            "contact_phone": "555-0199",
+            "contact_phone": "9876543212",
             "notes": "ER Trauma",
         },
         follow_redirects=True,
@@ -140,7 +140,7 @@ def test_emergency_request_and_admin_fulfillment_flow(client):
     client.post("/auth/logout")
 
     # Matching donor sees emergency notification
-    _login(client, "bob@example.com", "secret123")
+    _login(client, "bob@example.com", "Secret@123")
     donor_dash = client.get("/donor/dashboard")
     assert b"URGENT: O+ Blood Needed" in donor_dash.data
     client.post("/auth/logout")
@@ -210,9 +210,9 @@ def test_sqlite_store_persistence(tmp_path):
             "name": "Persistent Donor",
             "email": "persist@example.com",
             "blood_group": "B+",
-            "phone": "555-0188",
+            "phone": "9876543213",
             "city": "Portland",
-            "password": "secret123",
+            "password": "Secret@123",
         },
         follow_redirects=True,
     )
@@ -231,11 +231,62 @@ def test_sqlite_store_persistence(tmp_path):
         }
     )
     c2 = app2.test_client()
-    login_res = _login(c2, "persist@example.com", "secret123")
+    login_res = _login(c2, "persist@example.com", "Secret@123")
     assert b"Donor Portal" in login_res.data
 
     inv = c2.get("/api/inventory").get_json()["inventory"]
     b_pos = next(item for item in inv if item["blood_group"] == "B+")
     assert b_pos["units_available"] == 22
+
+
+def test_registration_validation_rules(client):
+    # Invalid 2-digit mobile number rejected
+    bad_phone = client.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Test User",
+            "email": "badphone@example.com",
+            "blood_group": "AB-",
+            "phone": "45",
+            "city": "Seattle",
+            "password": "Strong@123",
+        },
+        follow_redirects=True,
+    )
+    assert b"Mobile number must be an exact 10-digit number" in bad_phone.data
+
+    # Weak passwords rejected (missing uppercase, number, special char, etc.)
+    for weak_pw in ("sadiqr", "abcdefgh", "Abcdefgh", "Abcdefg1", "abc@1234"):
+        bad_pw = client.post(
+            "/auth/register",
+            data={
+                "role": "donor",
+                "name": "Test User",
+                "email": "weakpw@example.com",
+                "blood_group": "AB-",
+                "phone": "9876543210",
+                "city": "Seattle",
+                "password": weak_pw,
+            },
+            follow_redirects=True,
+        )
+        assert b"Password must contain:" in bad_pw.data
+
+    # Strong password + 10-digit phone succeeds
+    ok = client.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Test User",
+            "email": "valid@example.com",
+            "blood_group": "AB-",
+            "phone": "9876543210",
+            "city": "Seattle",
+            "password": "Strong@123",
+        },
+        follow_redirects=True,
+    )
+    assert b"Donor Portal" in ok.data
 
 

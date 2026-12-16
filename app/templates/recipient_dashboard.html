@@ -48,8 +48,10 @@
           <input type="text" name="city" value="{{ recipient.city }}" placeholder="City">
         </label>
         <label>
-          Contact Phone
-          <input type="tel" name="contact_phone" value="{{ recipient.phone }}" placeholder="+1-555-0100">
+          Contact Phone (10 digits)
+          <input type="tel" name="contact_phone" value="{{ recipient.phone }}"
+                 inputmode="numeric" pattern="\d{10}" minlength="10" maxlength="10"
+                 required placeholder="9876543210" title="Enter an exact 10-digit mobile number">
         </label>
       </div>
       <label>

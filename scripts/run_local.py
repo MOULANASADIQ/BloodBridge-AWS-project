@@ -63,7 +63,7 @@ def seed_demo_data(app) -> None:
                     "password": "DonorPass123!",
                     "role": "donor",
                     "blood_group": "O-",
-                    "phone": "+1-555-0142",
+                    "phone": "9876543210",
                     "city": "Seattle",
                     "is_available": True,
                 }
@@ -88,7 +88,7 @@ def seed_demo_data(app) -> None:
                     "password": "RecipientPass123!",
                     "role": "recipient",
                     "blood_group": "O-",
-                    "phone": "+1-555-0199",
+                    "phone": "9876543211",
                     "city": "Seattle",
                 }
             )
@@ -101,7 +101,7 @@ def seed_demo_data(app) -> None:
                     "urgency": "emergency",
                     "hospital_name": "Metro General Hospital",
                     "city": "Seattle",
-                    "contact_phone": "+1-555-0199",
+                    "contact_phone": "9876543211",
                     "notes": "Urgent Trauma ICU requirement",
                 }
             )

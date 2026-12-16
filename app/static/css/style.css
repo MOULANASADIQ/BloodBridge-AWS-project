@@ -1144,6 +1144,78 @@ tbody tr:hover { background: #f9fafb; }
 .mt-lg { margin-top: 22px; }
 .hidden { display: none !important; }
 
+/* Registration Password Strength & Mobile Validation */
+.field-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field-hint.valid { color: var(--ok); }
+.field-hint.invalid { color: var(--primary); }
+
+.pw-strength-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.pw-strength-track {
+  height: 6px;
+  width: 100%;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.pw-strength-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #dc2626;
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+.pw-checklist {
+  list-style: none;
+  padding: 8px 10px;
+  margin: 4px 0 0;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 10px;
+}
+
+.pw-rule {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pw-rule::before {
+  content: "○";
+  font-size: 0.8rem;
+}
+
+.pw-rule.met {
+  color: var(--ok);
+}
+
+.pw-rule.met::before {
+  content: "✓";
+  font-weight: 800;
+}
+
+@media (max-width: 540px) {
+  .pw-checklist { grid-template-columns: 1fr; }
+}
+
 /* Footer */
 .footer {
   border-top: 1px solid var(--border);

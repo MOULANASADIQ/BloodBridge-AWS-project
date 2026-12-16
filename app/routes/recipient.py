@@ -3,7 +3,7 @@
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 
 from app.models import get_store
-from app.routes.helpers import get_current_user, role_required
+from app.routes.helpers import get_current_user, role_required, validate_mobile_number
 from app.services.notifications import publish_emergency_alert
 
 recipient_bp = Blueprint("recipient", __name__, url_prefix="/recipient")
@@ -55,6 +55,10 @@ def create_request():
 
     if not hospital_name:
         flash("Hospital or clinic name is required.", "danger")
+        return redirect(url_for("recipient.dashboard"))
+
+    if not validate_mobile_number(contact_phone):
+        flash("Contact mobile number must be a valid 10-digit number.", "danger")
         return redirect(url_for("recipient.dashboard"))
 
     store = get_store()

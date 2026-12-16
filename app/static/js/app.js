@@ -21,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initTableFilters();
   initSteppers();
   initPasswordToggles();
+  initRegistrationValidation();
   initUrgencyHighlighter();
   initDateMinimums();
   initConfirmActions();
@@ -442,6 +443,99 @@ function initPasswordToggles() {
       input.type = showing ? "password" : "text";
       btn.textContent = showing ? "Show" : "Hide";
     });
+  });
+}
+
+function initRegistrationValidation() {
+  const form = document.getElementById("register-form");
+  const phoneInput = document.getElementById("reg-phone");
+  const phoneHint = document.getElementById("phone-hint");
+  const pwInput = document.getElementById("reg-password");
+  const strengthFill = document.getElementById("pw-strength-fill");
+  const strengthLabel = document.getElementById("pw-strength-label");
+  const checklist = document.getElementById("pw-checklist");
+  if (!form || !phoneInput || !pwInput) return;
+
+  const updatePhoneState = () => {
+    // Strip non-digit characters and cap at 10 digits
+    const digits = phoneInput.value.replace(/\D/g, "").slice(0, 10);
+    if (phoneInput.value !== digits) {
+      phoneInput.value = digits;
+    }
+    const valid = /^\d{10}$/.test(digits);
+    if (phoneHint) {
+      phoneHint.textContent = valid
+        ? "✓ Valid 10-digit mobile number"
+        : `${digits.length} / 10 digits required`;
+      phoneHint.classList.toggle("valid", valid);
+      phoneHint.classList.toggle("invalid", digits.length > 0 && !valid);
+    }
+    phoneInput.setCustomValidity(valid ? "" : "Please enter an exact 10-digit mobile number.");
+    return valid;
+  };
+
+  const checkPasswordRules = (val) => ({
+    length: val.length >= 8,
+    upper: /[A-Z]/.test(val),
+    lower: /[a-z]/.test(val),
+    number: /\d/.test(val),
+    special: /[^A-Za-z0-9\s]/.test(val),
+  });
+
+  const updatePasswordState = () => {
+    const val = pwInput.value || "";
+    const rules = checkPasswordRules(val);
+    let passed = 0;
+
+    Object.entries(rules).forEach(([key, ok]) => {
+      if (ok) passed += 1;
+      const item = checklist ? checklist.querySelector(`[data-rule="${key}"]`) : null;
+      if (item) item.classList.toggle("met", ok);
+    });
+
+    if (strengthFill && strengthLabel) {
+      const pct = (passed / 5) * 100;
+      strengthFill.style.width = `${pct}%`;
+      if (val.length === 0) {
+        strengthFill.style.background = "#dc2626";
+        strengthLabel.textContent = "Enter a strong password";
+        strengthLabel.className = "field-hint";
+      } else if (passed <= 2) {
+        strengthFill.style.background = "#dc2626";
+        strengthLabel.textContent = "Weak password";
+        strengthLabel.className = "field-hint invalid";
+      } else if (passed <= 4) {
+        strengthFill.style.background = "#f59e0b";
+        strengthLabel.textContent = "Almost there — meet all 5 rules";
+        strengthLabel.className = "field-hint";
+      } else {
+        strengthFill.style.background = "#10b981";
+        strengthLabel.textContent = "✓ Strong password";
+        strengthLabel.className = "field-hint valid";
+      }
+    }
+
+    const allOk = passed === 5;
+    pwInput.setCustomValidity(
+      allOk
+        ? ""
+        : "Password must have 8+ characters, uppercase, lowercase, number, and special character."
+    );
+    return allOk;
+  };
+
+  phoneInput.addEventListener("input", updatePhoneState);
+  pwInput.addEventListener("input", updatePasswordState);
+  updatePhoneState();
+  updatePasswordState();
+
+  form.addEventListener("submit", (e) => {
+    const phoneOk = updatePhoneState();
+    const pwOk = updatePasswordState();
+    if (!phoneOk || !pwOk) {
+      e.preventDefault();
+      form.reportValidity();
+    }
   });
 }
 
