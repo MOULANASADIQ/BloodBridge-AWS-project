@@ -290,3 +290,179 @@ def test_registration_validation_rules(client):
     assert b"Donor Portal" in ok.data
 
 
+def test_dual_role_switch_between_donor_and_recipient(client):
+    # Register once as donor
+    reg = client.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Dual User",
+            "email": "dual@example.com",
+            "blood_group": "A+",
+            "phone": "9876543219",
+            "city": "Boston",
+            "password": "Strong@123",
+        },
+        follow_redirects=True,
+    )
+    assert b"Donor Portal" in reg.data
+
+    # Switch to recipient mode using the same account
+    sw = client.post("/auth/switch-role", data={"target_role": "recipient"}, follow_redirects=True)
+    assert b"Recipient Portal" in sw.data
+    assert b"Switched to Recipient Mode" in sw.data
+
+    # Submit blood request from the same account
+    req_res = client.post(
+        "/recipient/request",
+        data={
+            "blood_group": "A+",
+            "units_needed": "1",
+            "urgency": "normal",
+            "hospital_name": "Boston Medical",
+            "city": "Boston",
+            "contact_phone": "9876543219",
+        },
+        follow_redirects=True,
+    )
+    assert b"Blood request submitted successfully" in req_res.data
+    assert b"Boston Medical" in req_res.data
+
+    # Cannot switch to admin
+    admin_try = client.get("/admin/dashboard", follow_redirects=True)
+    assert b"You do not have permission" in admin_try.data
+
+    # Switch back to donor mode
+    back = client.post("/auth/switch-role", data={"target_role": "donor"}, follow_redirects=True)
+    assert b"Donor Portal" in back.data
+    client.post("/auth/logout")
+
+    # Admin cannot switch away from admin role
+    _login(client, "admin@bloodbridge.org", "AdminPassword123!")
+    admin_sw = client.post("/auth/switch-role", data={"target_role": "donor"}, follow_redirects=True)
+    assert b"Administrator Control Center" in admin_sw.data
+
+
+def test_admin_block_and_unblock_user(app):
+    abuser_client = app.test_client()
+    admin_client = app.test_client()
+
+    # Register abusive recipient in one browser session
+    reg = abuser_client.post(
+        "/auth/register",
+        data={
+            "role": "recipient",
+            "name": "Spam User",
+            "email": "abuser@example.com",
+            "blood_group": "O+",
+            "phone": "9876543218",
+            "city": "Miami",
+            "password": "Strong@123",
+        },
+        follow_redirects=True,
+    )
+    assert b"Recipient Portal" in reg.data
+
+    with app.app_context():
+        abuser = get_store().get_user_by_email("abuser@example.com")
+        admin = get_store().get_user_by_email("admin@bloodbridge.org")
+        abuser_id = abuser["user_id"]
+        admin_id = admin["user_id"]
+
+    # Admin blocks abuser
+    _login(admin_client, "admin@bloodbridge.org", "AdminPassword123!")
+    blk = admin_client.post(
+        f"/admin/users/{abuser_id}/block",
+        data={"action": "block"},
+        follow_redirects=True,
+    )
+    assert b"has been blocked" in blk.data
+
+    # Admin cannot block an admin account
+    self_blk = admin_client.post(
+        f"/admin/users/{admin_id}/block",
+        data={"action": "block"},
+        follow_redirects=True,
+    )
+    assert b"Cannot modify that account" in self_blk.data
+
+    # Abuser's active session is immediately terminated when trying to submit a request
+    spam_attempt = abuser_client.post(
+        "/recipient/request",
+        data={
+            "blood_group": "O+",
+            "units_needed": "1",
+            "urgency": "emergency",
+            "hospital_name": "Fake Hospital",
+            "city": "Miami",
+            "contact_phone": "9876543218",
+        },
+        follow_redirects=True,
+    )
+    assert b"Sign In to BloodBridge" in spam_attempt.data
+
+    # Abuser cannot log back in while blocked
+    relogin = _login(abuser_client, "abuser@example.com", "Strong@123")
+    assert b"Your account has been suspended by an administrator" in relogin.data
+
+    # Admin unblocks abuser
+    unblk = admin_client.post(
+        f"/admin/users/{abuser_id}/block",
+        data={"action": "unblock"},
+        follow_redirects=True,
+    )
+    assert b"has been unblocked" in unblk.data
+
+    # Abuser can now sign in again
+    ok_login = _login(abuser_client, "abuser@example.com", "Strong@123")
+    assert b"Recipient Portal" in ok_login.data
+
+
+def test_admin_live_api_reflects_new_requests(app):
+    recipient_client = app.test_client()
+    admin_client = app.test_client()
+
+    # Non-admin cannot access /admin/api/live
+    recipient_client.post(
+        "/auth/register",
+        data={
+            "role": "recipient",
+            "name": "Live Clinic",
+            "email": "clinic@example.com",
+            "blood_group": "A-",
+            "phone": "9876543222",
+            "city": "Denver",
+            "password": "Strong@123",
+        },
+    )
+    denied = recipient_client.get("/admin/api/live")
+    assert denied.status_code == 302
+
+    _login(admin_client, "admin@bloodbridge.org", "AdminPassword123!")
+    initial = admin_client.get("/admin/api/live").get_json()
+    assert initial["stats"]["pending_requests"] == 0
+    assert initial["stats"]["emergency_pending"] == 0
+    assert all("password_hash" not in u for u in initial["managed_users"])
+
+    # Recipient submits an emergency request
+    recipient_client.post(
+        "/recipient/request",
+        data={
+            "blood_group": "A-",
+            "units_needed": "3",
+            "urgency": "emergency",
+            "hospital_name": "Denver ER",
+            "city": "Denver",
+            "contact_phone": "9876543222",
+        },
+    )
+
+    updated = admin_client.get("/admin/api/live").get_json()
+    assert updated["stats"]["pending_requests"] == 1
+    assert updated["stats"]["emergency_pending"] == 1
+    assert updated["requests_list"][0]["hospital_name"] == "Denver ER"
+
+
+
+
+

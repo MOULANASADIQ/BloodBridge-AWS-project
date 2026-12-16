@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, url_for
 
 from app.models import get_store
-from app.routes.helpers import get_current_user, login_required
+from app.routes.helpers import get_current_user, get_effective_role, login_required
 
 main_bp = Blueprint("main", __name__)
 
@@ -30,9 +30,10 @@ def dashboard():
     user = get_current_user()
     if not user:
         return redirect(url_for("auth.login"))
-    if user["role"] == "admin":
+    role = get_effective_role(user)
+    if role == "admin":
         return redirect(url_for("admin.dashboard"))
-    if user["role"] == "donor":
+    if role == "donor":
         return redirect(url_for("donor.dashboard"))
     return redirect(url_for("recipient.dashboard"))
 

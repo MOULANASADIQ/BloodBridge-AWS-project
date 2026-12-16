@@ -19,7 +19,6 @@ from app.models import get_store
 def create_tables_if_not_exist(app) -> None:
     """Create the 5 BloodBridge DynamoDB tables and wait for them to become ACTIVE."""
     client = get_dynamodb_client()
-    existing = set(client.list_tables().get("TableNames", []))
 
     definitions = [
         {
@@ -98,9 +97,14 @@ def create_tables_if_not_exist(app) -> None:
 
     for table_def in definitions:
         name = table_def["TableName"]
-        if name in existing:
+        try:
+            client.describe_table(TableName=name)
             print(f"[OK] Table already exists: {name}")
             continue
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ResourceNotFoundException":
+                print(f"[ERROR] Failed checking {name}: {exc}")
+                raise
         try:
             client.create_table(**table_def)
             print(f"[CREATED] Waiting for table {name} to become ACTIVE...")

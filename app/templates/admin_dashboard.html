@@ -2,48 +2,61 @@
 {% block title %}Admin Dashboard{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div id="admin-live-root" class="page-header">
   <div>
-    <h1>Administrator Control Center</h1>
-    <p class="muted">Manage blood inventory, emergency requests, donor schedules, and alerts.</p>
+    <div class="live-heading-row">
+      <h1>Administrator Control Center</h1>
+      <span id="admin-live-badge" class="live-status-badge" title="Auto-updating every 5 seconds">
+        <span class="live-dot"></span>
+        <span class="live-status-text">LIVE</span>
+      </span>
+    </div>
+    <p id="admin-sync-timestamp" class="muted">Live auto-syncing requests, schedules, and stock every 5s.</p>
   </div>
+  <button type="button" id="admin-sync-btn" class="btn btn-outline btn-sm">Refresh Now</button>
 </div>
+
+<div id="admin-live-banner" class="hidden"></div>
 
 <div class="stats-grid">
   <div class="stat-card">
     <span class="stat-label">Total Blood Units</span>
-    <strong class="stat-value">{{ stats.total_units }}</strong>
+    <strong id="stat-total-units" class="stat-value">{{ stats.total_units }}</strong>
   </div>
   <div class="stat-card">
     <span class="stat-label">Pending Requests</span>
-    <strong class="stat-value">{{ stats.pending_requests }}</strong>
+    <strong id="stat-pending-requests" class="stat-value">{{ stats.pending_requests }}</strong>
   </div>
   <div class="stat-card stat-danger">
     <span class="stat-label">Emergency Pending</span>
-    <strong class="stat-value">{{ stats.emergency_pending }}</strong>
+    <strong id="stat-emergency-pending" class="stat-value">{{ stats.emergency_pending }}</strong>
   </div>
   <div class="stat-card">
     <span class="stat-label">Available Donors</span>
-    <strong class="stat-value">{{ stats.active_donors }}</strong>
+    <strong id="stat-active-donors" class="stat-value">{{ stats.active_donors }}</strong>
   </div>
   <div class="stat-card">
     <span class="stat-label">Scheduled Donations</span>
-    <strong class="stat-value">{{ stats.scheduled_donations }}</strong>
+    <strong id="stat-scheduled-donations" class="stat-value">{{ stats.scheduled_donations }}</strong>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Blocked Users</span>
+    <strong id="stat-blocked-users" class="stat-value">{{ stats.blocked_users }}</strong>
   </div>
 </div>
 
 <div class="tabs-bar" role="tablist">
   <button type="button" class="tab-btn active" data-tab="inventory">
-    Inventory &amp; Alerts <span class="tab-count">{{ inventory|length }}</span>
+    Inventory &amp; Alerts <span id="tab-count-inventory" class="tab-count">{{ inventory|length }}</span>
   </button>
   <button type="button" class="tab-btn" data-tab="requests">
-    Blood Requests <span class="tab-count">{{ requests_list|length }}</span>
+    Blood Requests <span id="tab-count-requests" class="tab-count">{{ requests_list|length }}</span>
   </button>
   <button type="button" class="tab-btn" data-tab="schedules">
-    Donor Schedules <span class="tab-count">{{ schedules|length }}</span>
+    Donor Schedules <span id="tab-count-schedules" class="tab-count">{{ schedules|length }}</span>
   </button>
   <button type="button" class="tab-btn" data-tab="donors">
-    Registered Donors <span class="tab-count">{{ donors|length }}</span>
+    Users Management <span id="tab-count-donors" class="tab-count">{{ managed_users|length }}</span>
   </button>
 </div>
 
@@ -57,7 +70,7 @@
         </div>
       </div>
       <div class="table-wrap">
-        <table>
+        <table id="admin-inventory-table">
           <thead>
             <tr>
               <th>Blood Group</th>
@@ -68,10 +81,10 @@
           </thead>
           <tbody>
             {% for item in inventory %}
-              <tr class="{% if item.units_available <= item.min_threshold %}row-warn{% endif %}">
+              <tr data-inv-row="{{ item.blood_group }}" class="{% if item.units_available <= item.min_threshold %}row-warn{% endif %}">
                 <td><span class="blood-tag">{{ item.blood_group }}</span></td>
-                <td><strong>{{ item.units_available }}</strong></td>
-                <td>{{ item.min_threshold }}</td>
+                <td class="inv-units-cell"><strong>{{ item.units_available }}</strong></td>
+                <td class="inv-min-cell">{{ item.min_threshold }}</td>
                 <td>
                   <form method="post" action="{{ url_for('admin.update_inventory') }}" class="inline-edit-form">
                     <input type="hidden" name="blood_group" value="{{ item.blood_group }}">
@@ -117,7 +130,7 @@
       </form>
 
       <h3 class="mt-lg">Recent System Notifications</h3>
-      <ul class="notif-list">
+      <ul id="admin-notifications-list" class="notif-list">
         {% for n in notifications %}
           <li class="notif-item notif-{{ n.urgency }}">
             <strong>{{ n.title }}</strong>
@@ -163,7 +176,11 @@
               <td><span class="blood-tag">{{ req.blood_group }}</span></td>
               <td><strong>{{ req.units_needed }}</strong></td>
               <td>
-                <strong>{{ req.recipient_name }}</strong><br>
+                <strong>{{ req.recipient_name }}</strong>
+                {% if req.recipient_id in blocked_user_ids %}
+                  <span class="badge badge-emergency">Blocked</span>
+                {% endif %}
+                <br>
                 <small class="muted">{{ req.hospital_name }} ({{ req.city }}) &bull; {{ req.contact_phone }}</small>
               </td>
               <td><span class="status-pill status-{{ req.status }}">{{ req.status|title }}</span></td>
@@ -260,37 +277,58 @@
   <section class="card">
     <div class="card-header-row">
       <div>
-        <h2>Registered Donors Directory</h2>
-        <span class="muted">Search by blood group, city, or availability</span>
+        <h2>Users Management (Donors &amp; Recipients)</h2>
+        <span class="muted">Search users or block abusive accounts from sending spam requests</span>
       </div>
-      <input type="search" class="search-input" data-table-filter="donors-table" placeholder="Search donors...">
+      <input type="search" class="search-input" data-table-filter="donors-table" placeholder="Search name, email, role, blood group...">
     </div>
     <div class="table-wrap">
       <table id="donors-table">
         <thead>
           <tr>
-            <th>Name</th>
+            <th>User</th>
+            <th>Role</th>
             <th>Blood Group</th>
-            <th>City</th>
-            <th>Phone</th>
-            <th>Availability</th>
+            <th>City &amp; Phone</th>
+            <th>Status</th>
+            <th>Moderation</th>
           </tr>
         </thead>
         <tbody>
-          {% for d in donors %}
-            <tr>
-              <td><strong>{{ d.name }}</strong><br><small class="muted">{{ d.email }}</small></td>
-              <td><span class="blood-tag">{{ d.blood_group }}</span></td>
-              <td>{{ d.city or '—' }}</td>
-              <td>{{ d.phone or '—' }}</td>
+          {% for u in managed_users %}
+            <tr class="{% if u.is_blocked %}row-warn{% endif %}">
+              <td><strong>{{ u.name }}</strong><br><small class="muted">{{ u.email }}</small></td>
+              <td><span class="status-pill">{{ u.role|title }}</span></td>
+              <td><span class="blood-tag">{{ u.blood_group }}</span></td>
+              <td>{{ u.city or '—' }}<br><small class="muted">{{ u.phone or '—' }}</small></td>
               <td>
-                <span class="status-pill {% if d.is_available %}pill-ok{% else %}pill-danger{% endif %}">
-                  {% if d.is_available %}Available{% else %}Unavailable{% endif %}
-                </span>
+                {% if u.is_blocked %}
+                  <span class="status-pill pill-danger">Blocked</span>
+                {% elif u.role == 'donor' %}
+                  <span class="status-pill {% if u.is_available %}pill-ok{% else %}pill-warn{% endif %}">
+                    {% if u.is_available %}Active (Available){% else %}Active (Unavailable){% endif %}
+                  </span>
+                {% else %}
+                  <span class="status-pill pill-ok">Active</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if u.is_blocked %}
+                  <form method="post" action="{{ url_for('admin.toggle_user_block', user_id=u.user_id) }}">
+                    <input type="hidden" name="action" value="unblock">
+                    <button type="submit" class="btn btn-outline btn-xs">Unblock</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{{ url_for('admin.toggle_user_block', user_id=u.user_id) }}"
+                        data-confirm="Block {{ u.email }}? They will be logged out and unable to submit requests.">
+                    <input type="hidden" name="action" value="block">
+                    <button type="submit" class="btn btn-danger btn-xs">Block User</button>
+                  </form>
+                {% endif %}
               </td>
             </tr>
           {% else %}
-            <tr><td colspan="5" class="muted">No registered donors yet.</td></tr>
+            <tr><td colspan="6" class="muted">No registered users yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>

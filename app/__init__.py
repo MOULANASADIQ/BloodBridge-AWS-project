@@ -1,5 +1,7 @@
 """Flask application factory for BloodBridge."""
 
+from __future__ import annotations
+
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -8,7 +10,7 @@ from app.routes.admin import admin_bp
 from app.routes.api import api_bp
 from app.routes.auth import auth_bp
 from app.routes.donor import donor_bp
-from app.routes.helpers import get_current_user
+from app.routes.helpers import get_current_user, get_effective_role
 from app.routes.main import main_bp
 from app.routes.recipient import recipient_bp
 
@@ -33,6 +35,10 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.context_processor
     def inject_user():
-        return {"current_user": get_current_user()}
+        user = get_current_user()
+        return {
+            "current_user": user,
+            "active_role": get_effective_role(user),
+        }
 
     return app

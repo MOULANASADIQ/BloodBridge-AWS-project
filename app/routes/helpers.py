@@ -1,5 +1,7 @@
 """Authentication, validation, and role-based authorization helpers."""
 
+from __future__ import annotations
+
 import re
 from functools import wraps
 from typing import Any, Callable
@@ -38,8 +40,8 @@ def get_current_user() -> dict[str, Any] | None:
     if not user_id:
         return None
     user = get_store().get_user_by_id(user_id)
-    if user is None:
-        # Clear stale session cookie (e.g., after local server restart or deleted user)
+    if user is None or user.get("is_blocked"):
+        # Clear stale or suspended user session immediately
         session.clear()
         return None
     return user
@@ -58,6 +60,18 @@ def login_required(view: Callable) -> Callable:
     return wrapped
 
 
+def get_effective_role(user: dict[str, Any] | None) -> str | None:
+    """Return active session role for donor/recipient switching; admin is locked."""
+    if not user:
+        return None
+    if user["role"] == "admin":
+        return "admin"
+    active = session.get("active_role")
+    if active in ("donor", "recipient"):
+        return active
+    return user["role"]
+
+
 def role_required(*roles: str) -> Callable:
     """Restrict access to users matching one of the allowed roles."""
 
@@ -68,7 +82,7 @@ def role_required(*roles: str) -> Callable:
             if not user:
                 flash("Please log in to continue.", "warning")
                 return redirect(url_for("auth.login"))
-            if user["role"] not in roles:
+            if get_effective_role(user) not in roles:
                 flash("You do not have permission to access that page.", "danger")
                 return redirect(url_for("main.dashboard"))
             return view(*args, **kwargs)

@@ -7,6 +7,10 @@
     <h1>Recipient Portal &mdash; {{ recipient.name }}</h1>
     <p class="muted">Submit blood requests, trigger emergency alerts, and check live inventory.</p>
   </div>
+  <form method="post" action="{{ url_for('auth.switch_role') }}">
+    <input type="hidden" name="target_role" value="donor">
+    <button type="submit" class="btn btn-outline">Want to Donate? Switch to Donor Portal</button>
+  </form>
 </div>
 
 <div class="dashboard-grid">

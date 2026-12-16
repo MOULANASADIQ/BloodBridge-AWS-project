@@ -1,5 +1,7 @@
 """Run BloodBridge locally with persistent SQLite database storage."""
 
+from __future__ import annotations
+
 import os
 import sys
 from pathlib import Path
@@ -21,11 +23,13 @@ def seed_demo_data(app) -> None:
     """Seed demo inventory, accounts, and sample emergency request on first run only."""
     with app.app_context():
         store = get_store()
+        admin_email = os.environ.get("ADMIN_EMAIL", "admin@bloodbridge.org").strip().lower()
+        admin_password = os.environ.get("ADMIN_PASSWORD", "ChangeMe123!")
 
         # Only populate initial demo stock if the database has no units yet
         current_inventory = store.list_inventory()
-        if sum(int(item["units_available"]) for item in current_inventory) == 0 and not store.get_user_by_email(
-            "admin@bloodbridge.org"
+        if sum(int(item["units_available"]) for item in current_inventory) == 0 and not store.list_users(
+            role="admin"
         ):
             initial_stock = {
                 "A+": (14, 5),
@@ -40,13 +44,13 @@ def seed_demo_data(app) -> None:
             for bg, (units, threshold) in initial_stock.items():
                 store.update_inventory(bg, units, threshold, "seed")
 
-        if not store.get_user_by_email("admin@bloodbridge.org"):
+        if not store.get_user_by_email(admin_email) and not store.list_users(role="admin"):
             store.create_user(
                 {
                     "user_id": "demo-admin",
                     "name": "BloodBridge Admin",
-                    "email": "admin@bloodbridge.org",
-                    "password": "ChangeMe123!",
+                    "email": admin_email,
+                    "password": admin_password,
                     "role": "admin",
                     "blood_group": "",
                     "city": "HQ",

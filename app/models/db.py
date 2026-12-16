@@ -63,6 +63,9 @@ class BaseStore:
     def update_user_availability(self, user_id: str, is_available: bool) -> dict[str, Any] | None:
         raise NotImplementedError
 
+    def update_user_block_status(self, user_id: str, is_blocked: bool) -> dict[str, Any] | None:
+        raise NotImplementedError
+
     def list_inventory(self) -> list[dict[str, Any]]:
         raise NotImplementedError
 
@@ -166,6 +169,7 @@ class DynamoDBStore(BaseStore):
             "phone": user_data.get("phone", "").strip(),
             "city": user_data.get("city", "").strip(),
             "is_available": bool(user_data.get("is_available", True)),
+            "is_blocked": bool(user_data.get("is_blocked", False)),
             "created_at": utc_now_iso(),
         }
         self.users.put_item(Item=item)
@@ -189,6 +193,15 @@ class DynamoDBStore(BaseStore):
             Key={"user_id": user_id},
             UpdateExpression="SET is_available = :avail",
             ExpressionAttributeValues={":avail": is_available},
+            ReturnValues="ALL_NEW",
+        )
+        return _normalize_item(resp.get("Attributes"))
+
+    def update_user_block_status(self, user_id: str, is_blocked: bool) -> dict[str, Any] | None:
+        resp = self.users.update_item(
+            Key={"user_id": user_id},
+            UpdateExpression="SET is_blocked = :blk",
+            ExpressionAttributeValues={":blk": is_blocked},
             ReturnValues="ALL_NEW",
         )
         return _normalize_item(resp.get("Attributes"))
@@ -442,6 +455,7 @@ class InMemoryStore(BaseStore):
                 "phone": user_data.get("phone", "").strip(),
                 "city": user_data.get("city", "").strip(),
                 "is_available": bool(user_data.get("is_available", True)),
+                "is_blocked": bool(user_data.get("is_blocked", False)),
                 "created_at": utc_now_iso(),
             }
             self.users[uid] = item
@@ -458,6 +472,13 @@ class InMemoryStore(BaseStore):
             if user_id not in self.users:
                 return None
             self.users[user_id]["is_available"] = is_available
+            return dict(self.users[user_id])
+
+    def update_user_block_status(self, user_id: str, is_blocked: bool) -> dict[str, Any] | None:
+        with self._lock:
+            if user_id not in self.users:
+                return None
+            self.users[user_id]["is_blocked"] = is_blocked
             return dict(self.users[user_id])
 
     def list_inventory(self) -> list[dict[str, Any]]:
@@ -666,6 +687,7 @@ class SQLiteStore(BaseStore):
                     phone TEXT DEFAULT '',
                     city TEXT DEFAULT '',
                     is_available INTEGER NOT NULL DEFAULT 1,
+                    is_blocked INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
@@ -722,6 +744,14 @@ class SQLiteStore(BaseStore):
                 );
                 """
             )
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "is_blocked" not in cols:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN is_blocked INTEGER NOT NULL DEFAULT 0"
+                )
 
     @staticmethod
     def _row_to_user(row: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -729,6 +759,7 @@ class SQLiteStore(BaseStore):
             return None
         d = dict(row)
         d["is_available"] = bool(d["is_available"])
+        d["is_blocked"] = bool(d.get("is_blocked", 0))
         return d
 
     def ensure_default_inventory(self, blood_groups: list[str], low_stock: int = 5) -> None:
@@ -767,14 +798,15 @@ class SQLiteStore(BaseStore):
             "phone": user_data.get("phone", "").strip(),
             "city": user_data.get("city", "").strip(),
             "is_available": bool(user_data.get("is_available", True)),
+            "is_blocked": bool(user_data.get("is_blocked", False)),
             "created_at": utc_now_iso(),
         }
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO users
-                (user_id, name, email, password_hash, role, blood_group, phone, city, is_available, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, name, email, password_hash, role, blood_group, phone, city, is_available, is_blocked, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item["user_id"],
@@ -786,6 +818,7 @@ class SQLiteStore(BaseStore):
                     item["phone"],
                     item["city"],
                     1 if item["is_available"] else 0,
+                    1 if item["is_blocked"] else 0,
                     item["created_at"],
                 ),
             )
@@ -806,6 +839,14 @@ class SQLiteStore(BaseStore):
             conn.execute(
                 "UPDATE users SET is_available = ? WHERE user_id = ?",
                 (1 if is_available else 0, user_id),
+            )
+        return self.get_user_by_id(user_id)
+
+    def update_user_block_status(self, user_id: str, is_blocked: bool) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET is_blocked = ? WHERE user_id = ?",
+                (1 if is_blocked else 0, user_id),
             )
         return self.get_user_by_id(user_id)
 

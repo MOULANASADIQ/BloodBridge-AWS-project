@@ -10,11 +10,17 @@
       City: {{ donor.city or 'Not set' }}
     </p>
   </div>
-  <form method="post" action="{{ url_for('donor.toggle_availability') }}">
-    <button type="submit" class="btn {% if donor.is_available %}btn-primary{% else %}btn-outline{% endif %}">
-      Status: {% if donor.is_available %}Available to Donate{% else %}Currently Unavailable{% endif %} (Toggle)
-    </button>
-  </form>
+  <div class="btn-group">
+    <form method="post" action="{{ url_for('donor.toggle_availability') }}">
+      <button type="submit" class="btn {% if donor.is_available %}btn-primary{% else %}btn-outline{% endif %}">
+        Status: {% if donor.is_available %}Available to Donate{% else %}Currently Unavailable{% endif %} (Toggle)
+      </button>
+    </form>
+    <form method="post" action="{{ url_for('auth.switch_role') }}">
+      <input type="hidden" name="target_role" value="recipient">
+      <button type="submit" class="btn btn-outline">Need Blood? Request Now</button>
+    </form>
+  </div>
 </div>
 
 <div class="dashboard-grid">

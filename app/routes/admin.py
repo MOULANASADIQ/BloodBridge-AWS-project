@@ -1,6 +1,6 @@
 """Administrator routes: inventory management, blood requests, schedules, and alerts."""
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 
 from app.models import get_store
 from app.routes.helpers import get_current_user, role_required
@@ -9,15 +9,19 @@ from app.services.notifications import publish_low_stock_alert
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
-@admin_bp.route("/dashboard")
-@role_required("admin")
-def dashboard():
-    store = get_store()
+def _build_admin_context(store) -> dict:
+    """Gather all live dashboard metrics and records for Admin views and JSON API."""
     inventory = store.list_inventory()
     requests_list = store.list_blood_requests()
     schedules = store.list_schedules()
     donors = store.list_users(role="donor")
     recipients = store.list_users(role="recipient")
+    managed_users = [
+        {k: v for k, v in u.items() if k != "password_hash"}
+        for u in store.list_users()
+        if u.get("role") != "admin"
+    ]
+    blocked_user_ids = {u["user_id"] for u in managed_users if u.get("is_blocked")}
     notifications = store.list_notifications(role="admin", limit=10)
 
     stats = {
@@ -26,19 +30,52 @@ def dashboard():
         "emergency_pending": sum(
             1 for r in requests_list if r["status"] == "pending" and r["urgency"] == "emergency"
         ),
-        "active_donors": sum(1 for d in donors if d.get("is_available")),
+        "active_donors": sum(
+            1 for d in donors if d.get("is_available") and not d.get("is_blocked")
+        ),
         "scheduled_donations": sum(1 for s in schedules if s["status"] == "scheduled"),
+        "blocked_users": len(blocked_user_ids),
     }
 
-    return render_template(
-        "admin_dashboard.html",
-        inventory=inventory,
-        requests_list=requests_list,
-        schedules=schedules,
-        donors=donors,
-        recipients=recipients,
-        notifications=notifications,
-        stats=stats,
+    return {
+        "inventory": inventory,
+        "requests_list": requests_list,
+        "schedules": schedules,
+        "donors": donors,
+        "recipients": recipients,
+        "managed_users": managed_users,
+        "blocked_user_ids": blocked_user_ids,
+        "notifications": notifications,
+        "stats": stats,
+    }
+
+
+@admin_bp.route("/dashboard")
+@role_required("admin")
+def dashboard():
+    ctx = _build_admin_context(get_store())
+    return render_template("admin_dashboard.html", **ctx)
+
+
+@admin_bp.route("/api/live")
+@role_required("admin")
+def live_snapshot():
+    """Live JSON snapshot used by Admin Dashboard background polling."""
+    ctx = _build_admin_context(get_store())
+    blocked_ids = ctx["blocked_user_ids"]
+    enriched_requests = [
+        {**r, "is_recipient_blocked": r.get("recipient_id") in blocked_ids}
+        for r in ctx["requests_list"]
+    ]
+    return jsonify(
+        {
+            "stats": ctx["stats"],
+            "inventory": ctx["inventory"],
+            "requests_list": enriched_requests,
+            "schedules": ctx["schedules"],
+            "managed_users": ctx["managed_users"],
+            "notifications": ctx["notifications"],
+        }
     )
 
 
@@ -160,4 +197,28 @@ def broadcast_alert():
         }
     )
     flash("Emergency alert sent to donors.", "success")
+    return redirect(url_for("admin.dashboard"))
+
+
+@admin_bp.route("/users/<user_id>/block", methods=["POST"])
+@role_required("admin")
+def toggle_user_block(user_id: str):
+    """Block or unblock a donor/recipient account."""
+    action = request.form.get("action", "block")
+    if action not in ("block", "unblock"):
+        flash("Invalid user moderation action.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    store = get_store()
+    target = store.get_user_by_id(user_id)
+    if not target or target.get("role") == "admin":
+        flash("Cannot modify that account.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    is_blocked = action == "block"
+    store.update_user_block_status(user_id, is_blocked)
+    flash(
+        f"User {target['email']} has been {'blocked' if is_blocked else 'unblocked'}.",
+        "warning" if is_blocked else "success",
+    )
     return redirect(url_for("admin.dashboard"))
