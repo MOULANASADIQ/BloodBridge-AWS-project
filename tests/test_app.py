@@ -1,0 +1,241 @@
+"""Automated test suite for BloodBridge Flask application."""
+
+import pytest
+
+from app import create_app
+from app.models import get_store
+
+
+@pytest.fixture()
+def app():
+    app = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "STORAGE_BACKEND": "memory",
+        }
+    )
+    with app.app_context():
+        store = get_store()
+        store.create_user(
+            {
+                "name": "Admin User",
+                "email": "admin@bloodbridge.org",
+                "password": "AdminPassword123!",
+                "role": "admin",
+                "blood_group": "",
+                "city": "HQ",
+            }
+        )
+    return app
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def _login(client, email: str, password: str):
+    return client.post(
+        "/auth/login",
+        data={"email": email, "password": password},
+        follow_redirects=True,
+    )
+
+
+def test_health_and_home(client):
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.get_json()["status"] == "healthy"
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"Live Blood Bank Inventory" in home.data
+    assert b"O-" in home.data
+
+
+def test_donor_registration_scheduling_and_rbac(client):
+    res = client.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Alice Donor",
+            "email": "alice@example.com",
+            "blood_group": "O-",
+            "phone": "555-0101",
+            "city": "Seattle",
+            "password": "secret123",
+        },
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    assert b"Donor Portal" in res.data
+
+    # RBAC: donor cannot access admin dashboard
+    admin_attempt = client.get("/admin/dashboard", follow_redirects=True)
+    assert b"You do not have permission" in admin_attempt.data
+
+    # Schedule donation
+    sched = client.post(
+        "/donor/schedule",
+        data={
+            "scheduled_date": "2026-12-20",
+            "time_slot": "09:00 - 11:00",
+            "center_name": "Downtown Blood Center",
+        },
+        follow_redirects=True,
+    )
+    assert b"Donation appointment scheduled successfully" in sched.data
+    assert b"Downtown Blood Center" in sched.data
+
+    # Toggle availability
+    avail = client.post("/donor/availability", follow_redirects=True)
+    assert b"Unavailable" in avail.data
+
+
+def test_emergency_request_and_admin_fulfillment_flow(client):
+    # Register donor with matching blood group O+
+    client.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Bob Donor",
+            "email": "bob@example.com",
+            "blood_group": "O+",
+            "phone": "555-0102",
+            "city": "Austin",
+            "password": "secret123",
+        },
+    )
+    client.post("/auth/logout")
+
+    # Register recipient and submit emergency request
+    client.post(
+        "/auth/register",
+        data={
+            "role": "recipient",
+            "name": "City Hospital",
+            "email": "hospital@example.com",
+            "blood_group": "O+",
+            "phone": "555-0199",
+            "city": "Austin",
+            "password": "secret123",
+        },
+    )
+    req_res = client.post(
+        "/recipient/request",
+        data={
+            "blood_group": "O+",
+            "units_needed": "2",
+            "urgency": "emergency",
+            "hospital_name": "Austin General",
+            "city": "Austin",
+            "contact_phone": "555-0199",
+            "notes": "ER Trauma",
+        },
+        follow_redirects=True,
+    )
+    assert b"Emergency blood request submitted" in req_res.data
+    assert b"Austin General" in req_res.data
+    client.post("/auth/logout")
+
+    # Matching donor sees emergency notification
+    _login(client, "bob@example.com", "secret123")
+    donor_dash = client.get("/donor/dashboard")
+    assert b"URGENT: O+ Blood Needed" in donor_dash.data
+    client.post("/auth/logout")
+
+    # Admin updates inventory and fulfills the request
+    _login(client, "admin@bloodbridge.org", "AdminPassword123!")
+    client.post(
+        "/admin/inventory/update",
+        data={"blood_group": "O+", "units_available": "10", "min_threshold": "3"},
+        follow_redirects=True,
+    )
+
+    api_inv = client.get("/api/inventory").get_json()["inventory"]
+    o_pos = next(item for item in api_inv if item["blood_group"] == "O+")
+    assert o_pos["units_available"] == 10
+
+    # Find request ID via store
+    with client.application.app_context():
+        reqs = get_store().list_blood_requests()
+        req_id = reqs[0]["request_id"]
+
+    fulfill_res = client.post(
+        f"/admin/requests/{req_id}/status",
+        data={"status": "fulfilled"},
+        follow_redirects=True,
+    )
+    assert b"Blood request marked as fulfilled" in fulfill_res.data
+
+    # Inventory should be deducted by 2 -> 8 units remaining
+    api_inv_after = client.get("/api/inventory").get_json()["inventory"]
+    o_pos_after = next(item for item in api_inv_after if item["blood_group"] == "O+")
+    assert o_pos_after["units_available"] == 8
+
+
+def test_stale_session_does_not_loop(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = "non-existent-user-id"
+        sess["user_role"] = "admin"
+
+    login_res = client.get("/auth/login", follow_redirects=True)
+    assert login_res.status_code == 200
+    assert b"Sign In to BloodBridge" in login_res.data
+
+    dash_res = client.get("/dashboard", follow_redirects=True)
+    assert dash_res.status_code == 200
+    assert b"Sign In to BloodBridge" in dash_res.data
+
+
+def test_sqlite_store_persistence(tmp_path):
+    from app.models.db import _SQLITE_STORES
+
+    db_file = str(tmp_path / "test_bloodbridge.db")
+
+    app1 = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "STORAGE_BACKEND": "sqlite",
+            "SQLITE_DB_PATH": db_file,
+        }
+    )
+    c1 = app1.test_client()
+    c1.post(
+        "/auth/register",
+        data={
+            "role": "donor",
+            "name": "Persistent Donor",
+            "email": "persist@example.com",
+            "blood_group": "B+",
+            "phone": "555-0188",
+            "city": "Portland",
+            "password": "secret123",
+        },
+        follow_redirects=True,
+    )
+    with app1.app_context():
+        get_store().update_inventory("B+", 22, 5, "test-admin")
+
+    # Simulate server restart by clearing cached SQLiteStore instance
+    _SQLITE_STORES.pop(db_file, None)
+
+    app2 = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "STORAGE_BACKEND": "sqlite",
+            "SQLITE_DB_PATH": db_file,
+        }
+    )
+    c2 = app2.test_client()
+    login_res = _login(c2, "persist@example.com", "secret123")
+    assert b"Donor Portal" in login_res.data
+
+    inv = c2.get("/api/inventory").get_json()["inventory"]
+    b_pos = next(item for item in inv if item["blood_group"] == "B+")
+    assert b_pos["units_available"] == 22
+
+

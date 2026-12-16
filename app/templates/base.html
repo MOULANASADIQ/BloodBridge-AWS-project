@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}BloodBridge{% endblock %} | AWS Blood Bank Platform</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="{{ url_for('main.index') }}" class="brand">
+        <span class="brand-drop">+</span>
+        <span>Blood<span class="brand-accent">Bridge</span></span>
+        <span id="global-live-badge" class="live-status-badge" title="Blood Bank Live Status">
+          <span class="live-dot"></span>
+          <span class="live-status-text">LIVE</span>
+        </span>
+      </a>
+      <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-label="Toggle navigation">
+        &#9776; Menu
+      </button>
+      <nav id="nav-links" class="nav-links">
+        <a href="{{ url_for('main.index') }}" class="nav-link {% if request.endpoint == 'main.index' %}active{% endif %}">Live Inventory</a>
+        {% if current_user %}
+          <a href="{{ url_for('main.dashboard') }}" class="nav-link {% if request.endpoint in ('admin.dashboard', 'donor.dashboard', 'recipient.dashboard') %}active{% endif %}">
+            Dashboard ({{ current_user.role|title }})
+          </a>
+          <span class="user-pill">
+            <span class="live-dot" title="Connected"></span>
+            {{ current_user.name }} &middot; {{ current_user.blood_group or 'Admin' }}
+          </span>
+          <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+            <button type="submit" class="btn btn-outline btn-sm">Sign Out</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="nav-link {% if request.endpoint == 'auth.login' %}active{% endif %}">Sign In</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Register</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}" role="alert">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span><strong>BloodBridge</strong> &mdash; Centralized Blood Bank &amp; Emergency Coordination</span>
+      <span>Flask &bull; Amazon EC2 &bull; Nginx HTTPS &bull; DynamoDB &bull; IAM</span>
+    </div>
+  </footer>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

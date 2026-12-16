@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+
+{% block content %}
+<div class="auth-wrapper">
+  <div class="card auth-card">
+    <h2>Create BloodBridge Account</h2>
+    <p class="muted">Join as a blood donor or recipient to coordinate life-saving donations.</p>
+    <form method="post" class="form-stack mt-lg">
+      <div>
+        <span style="display:block;font-size:0.88rem;font-weight:650;color:var(--text-soft);margin-bottom:8px;">
+          Select Account Role
+        </span>
+        <div class="role-selector">
+          <label class="role-option">
+            <input type="radio" name="role" value="donor" checked>
+            <div class="role-card">
+              <strong>Blood Donor</strong>
+              <span>Schedule donations &amp; get emergency alerts</span>
+            </div>
+          </label>
+          <label class="role-option">
+            <input type="radio" name="role" value="recipient">
+            <div class="role-card">
+              <strong>Recipient / Hospital</strong>
+              <span>Submit requests &amp; track blood availability</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <label>
+        Full Name
+        <input type="text" name="name" required placeholder="Jane Doe">
+      </label>
+      <label>
+        Email Address
+        <input type="email" name="email" required placeholder="jane@example.com">
+      </label>
+      <div class="form-row">
+        <label>
+          Blood Group
+          <select name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Phone Number
+          <input type="tel" name="phone" placeholder="+1-555-0199">
+        </label>
+      </div>
+      <label>
+        City
+        <input type="text" name="city" placeholder="Seattle">
+      </label>
+      <label>
+        Password (min 6 characters)
+        <div class="password-wrap">
+          <input type="password" name="password" minlength="6" required>
+          <button type="button" class="pw-toggle" data-pw-toggle>Show</button>
+        </div>
+      </label>
+      <button type="submit" class="btn btn-primary btn-block">Register Account</button>
+    </form>
+    <p class="auth-footer">
+      Already registered? <a href="{{ url_for('auth.login') }}">Sign in</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

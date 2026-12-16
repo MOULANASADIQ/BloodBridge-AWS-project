@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+
+{% block content %}
+{% set total_units = inventory | sum(attribute='units_available') %}
+{% set low_groups = inventory | selectattr('units_available', 'le', 5) | list | length %}
+
+<section class="hero">
+  <div class="hero-copy">
+    <span class="badge badge-emergency">
+      <span class="pulse-dot"></span>
+      24/7 Emergency Blood Coordination
+    </span>
+    <h1>Connecting Blood Donors, Recipients &amp; Blood Banks in Real Time</h1>
+    <p>
+      BloodBridge centralizes blood inventory tracking, donor scheduling, and emergency blood
+      request notifications on a secure AWS-backed platform.
+    </p>
+    <div class="hero-actions">
+      {% if current_user %}
+        <a href="{{ url_for('main.dashboard') }}" class="btn btn-primary">Open My Dashboard</a>
+      {% else %}
+        <a href="{{ url_for('auth.register') }}" class="btn btn-primary">Become a Donor / Request Blood</a>
+        <a href="{{ url_for('auth.login') }}" class="btn btn-outline">Sign In</a>
+      {% endif %}
+    </div>
+    <div class="hero-metrics">
+      <div class="hero-metric">
+        <strong id="hero-total-units">{{ total_units }}</strong>
+        <span>Total Blood Units</span>
+      </div>
+      <div class="hero-metric">
+        <strong>{{ emergency_requests|length }}</strong>
+        <span>Active Emergencies</span>
+      </div>
+      <div class="hero-metric">
+        <strong id="hero-low-groups">{{ low_groups }}</strong>
+        <span>Low-Stock Groups</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-card">
+    <div class="hero-card-header">
+      <h3><span class="pulse-dot"></span> Active Emergency Requests</h3>
+      <span class="badge badge-emergency">{{ emergency_requests|length }} Live</span>
+    </div>
+    {% if emergency_requests %}
+      <ul class="emergency-list">
+        {% for req in emergency_requests %}
+          <li>
+            <span class="blood-tag">{{ req.blood_group }}</span>
+            <div>
+              <strong>{{ req.units_needed }} unit(s)</strong> &mdash; {{ req.hospital_name }}
+              <small>{{ req.city or 'City N/A' }} &bull; Contact: {{ req.contact_phone or 'On file' }}</small>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No active emergency requests right now.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <div>
+      <div class="live-heading-row">
+        <h2>Live Blood Bank Inventory</h2>
+        <span id="inventory-live-badge" class="live-status-badge" title="Auto-updating every 10 seconds">
+          <span class="live-dot"></span>
+          <span class="live-status-text">LIVE</span>
+        </span>
+      </div>
+      <span id="sync-timestamp" class="muted">Auto-syncing every 10s with BloodBridge</span>
+    </div>
+    <div class="toolbar">
+      <div class="filter-pills" role="group" aria-label="Filter inventory">
+        <button type="button" class="pill-btn active" data-inv-filter="all">All (8)</button>
+        <button type="button" class="pill-btn" data-inv-filter="ok">Available</button>
+        <button type="button" class="pill-btn" data-inv-filter="low">Low Stock</button>
+      </div>
+      <button type="button" id="sync-inventory-btn" class="btn btn-outline btn-sm">Refresh Live Stock</button>
+    </div>
+  </div>
+
+  <div class="inventory-grid">
+    {% for item in inventory %}
+      {% set is_low = item.units_available <= item.min_threshold %}
+      {% set pct = ((item.units_available / (item.min_threshold * 3 if item.min_threshold > 0 else 15)) * 100) | round | int %}
+      {% set bar_pct = 100 if pct > 100 else pct %}
+      <div class="inventory-card {% if is_low %}low-stock{% endif %}"
+           data-group="{{ item.blood_group }}"
+           data-status="{% if is_low %}low{% else %}ok{% endif %}">
+        <div class="blood-group-title">{{ item.blood_group }}</div>
+        <div class="units-count">{{ item.units_available }}</div>
+        <div class="units-label">Units Available</div>
+        <div class="stock-bar" title="Threshold: {{ item.min_threshold }} units">
+          <div class="stock-bar-fill" style="width: {{ bar_pct }}%;"></div>
+        </div>
+        <span class="status-pill {% if is_low %}pill-danger{% else %}pill-ok{% endif %}">
+          {% if is_low %}Low Stock{% else %}Available{% endif %}
+        </span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="compat-panel">
+    <div class="card-header-row">
+      <div>
+        <h2>Interactive Blood Compatibility Explorer</h2>
+        <span class="muted">Select a blood group to see compatible donors (highlighted above) and recipients.</span>
+      </div>
+    </div>
+    <div class="compat-chips">
+      {% for item in inventory %}
+        <button type="button" class="compat-chip {% if loop.first %}active{% endif %}" data-compat="{{ item.blood_group }}">
+          {{ item.blood_group }}
+        </button>
+      {% endfor %}
+    </div>
+    <div class="compat-result">
+      <div class="compat-box">
+        <small>Can Receive Blood From (Compatible Donors)</small>
+        <div id="compat-receive"></div>
+      </div>
+      <div class="compat-box">
+        <small>Can Donate Blood To (Compatible Recipients)</small>
+        <div id="compat-donate"></div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

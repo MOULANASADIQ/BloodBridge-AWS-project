@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Administrator Control Center</h1>
+    <p class="muted">Manage blood inventory, emergency requests, donor schedules, and alerts.</p>
+  </div>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <span class="stat-label">Total Blood Units</span>
+    <strong class="stat-value">{{ stats.total_units }}</strong>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Pending Requests</span>
+    <strong class="stat-value">{{ stats.pending_requests }}</strong>
+  </div>
+  <div class="stat-card stat-danger">
+    <span class="stat-label">Emergency Pending</span>
+    <strong class="stat-value">{{ stats.emergency_pending }}</strong>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Available Donors</span>
+    <strong class="stat-value">{{ stats.active_donors }}</strong>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Scheduled Donations</span>
+    <strong class="stat-value">{{ stats.scheduled_donations }}</strong>
+  </div>
+</div>
+
+<div class="tabs-bar" role="tablist">
+  <button type="button" class="tab-btn active" data-tab="inventory">
+    Inventory &amp; Alerts <span class="tab-count">{{ inventory|length }}</span>
+  </button>
+  <button type="button" class="tab-btn" data-tab="requests">
+    Blood Requests <span class="tab-count">{{ requests_list|length }}</span>
+  </button>
+  <button type="button" class="tab-btn" data-tab="schedules">
+    Donor Schedules <span class="tab-count">{{ schedules|length }}</span>
+  </button>
+  <button type="button" class="tab-btn" data-tab="donors">
+    Registered Donors <span class="tab-count">{{ donors|length }}</span>
+  </button>
+</div>
+
+<div class="tab-panel active" data-tab-panel="inventory">
+  <div class="dashboard-grid">
+    <section class="card">
+      <div class="card-header-row">
+        <div>
+          <h2>Blood Bank Inventory</h2>
+          <span class="muted">Use +/- steppers or enter exact unit counts</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Blood Group</th>
+              <th>Units</th>
+              <th>Min</th>
+              <th>Adjust Stock</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in inventory %}
+              <tr class="{% if item.units_available <= item.min_threshold %}row-warn{% endif %}">
+                <td><span class="blood-tag">{{ item.blood_group }}</span></td>
+                <td><strong>{{ item.units_available }}</strong></td>
+                <td>{{ item.min_threshold }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('admin.update_inventory') }}" class="inline-edit-form">
+                    <input type="hidden" name="blood_group" value="{{ item.blood_group }}">
+                    <div class="stepper-wrap">
+                      <button type="button" class="step-btn" data-step="-1" aria-label="Decrease">-</button>
+                      <input type="number" name="units_available" value="{{ item.units_available }}" min="0" class="input-xs" aria-label="Units">
+                      <button type="button" class="step-btn" data-step="1" aria-label="Increase">+</button>
+                    </div>
+                    <input type="number" name="min_threshold" value="{{ item.min_threshold }}" min="1" class="input-xs-box" aria-label="Threshold" title="Low stock threshold">
+                    <button type="submit" class="btn btn-primary btn-xs">Save</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Broadcast Emergency Donor Alert</h2>
+      <p class="muted">Notify eligible donors immediately via DynamoDB &amp; SNS.</p>
+      <form method="post" action="{{ url_for('admin.broadcast_alert') }}" class="form-stack mt-lg"
+            data-confirm="Send this emergency alert to matching donors now?">
+        <label>
+          Target Blood Group (optional)
+          <select name="blood_group">
+            <option value="">All Blood Groups</option>
+            {% for item in inventory %}
+              <option value="{{ item.blood_group }}">{{ item.blood_group }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Alert Title
+          <input type="text" name="title" required placeholder="Urgent O- Donors Needed">
+        </label>
+        <label>
+          Message
+          <textarea name="message" rows="3" required placeholder="Please visit City Blood Center today if eligible."></textarea>
+        </label>
+        <button type="submit" class="btn btn-danger">Send Emergency Alert</button>
+      </form>
+
+      <h3 class="mt-lg">Recent System Notifications</h3>
+      <ul class="notif-list">
+        {% for n in notifications %}
+          <li class="notif-item notif-{{ n.urgency }}">
+            <strong>{{ n.title }}</strong>
+            <p>{{ n.message }}</p>
+          </li>
+        {% else %}
+          <li class="muted">No notifications yet.</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+
+<div class="tab-panel" data-tab-panel="requests">
+  <section class="card">
+    <div class="card-header-row">
+      <div>
+        <h2>Blood Requests Queue</h2>
+        <span class="muted">Approve, fulfill (deducts inventory), or reject requests</span>
+      </div>
+      <input type="search" class="search-input" data-table-filter="requests-table" placeholder="Filter by blood group, hospital, status...">
+    </div>
+    <div class="table-wrap">
+      <table id="requests-table">
+        <thead>
+          <tr>
+            <th>Urgency</th>
+            <th>Blood Group</th>
+            <th>Units</th>
+            <th>Recipient / Hospital</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in requests_list %}
+            <tr>
+              <td>
+                <span class="badge {% if req.urgency == 'emergency' %}badge-emergency{% else %}badge-normal{% endif %}">
+                  {{ req.urgency|upper }}
+                </span>
+              </td>
+              <td><span class="blood-tag">{{ req.blood_group }}</span></td>
+              <td><strong>{{ req.units_needed }}</strong></td>
+              <td>
+                <strong>{{ req.recipient_name }}</strong><br>
+                <small class="muted">{{ req.hospital_name }} ({{ req.city }}) &bull; {{ req.contact_phone }}</small>
+              </td>
+              <td><span class="status-pill status-{{ req.status }}">{{ req.status|title }}</span></td>
+              <td>
+                {% if req.status in ('pending', 'approved') %}
+                  <div class="btn-group">
+                    {% if req.status == 'pending' %}
+                      <form method="post" action="{{ url_for('admin.update_request_status', request_id=req.request_id) }}">
+                        <input type="hidden" name="status" value="approved">
+                        <button type="submit" class="btn btn-outline btn-xs">Approve</button>
+                      </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('admin.update_request_status', request_id=req.request_id) }}">
+                      <input type="hidden" name="status" value="fulfilled">
+                      <button type="submit" class="btn btn-primary btn-xs">Fulfill</button>
+                    </form>
+                    <form method="post" action="{{ url_for('admin.update_request_status', request_id=req.request_id) }}"
+                          data-confirm="Reject this blood request?">
+                      <input type="hidden" name="status" value="rejected">
+                      <button type="submit" class="btn btn-danger btn-xs">Reject</button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="muted">Closed</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="muted">No blood requests recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div class="tab-panel" data-tab-panel="schedules">
+  <section class="card">
+    <div class="card-header-row">
+      <div>
+        <h2>Donor Schedules</h2>
+        <span class="muted">Completing an appointment adds +1 unit to that blood group</span>
+      </div>
+      <input type="search" class="search-input" data-table-filter="schedules-table" placeholder="Search donor, date, center...">
+    </div>
+    <div class="table-wrap">
+      <table id="schedules-table">
+        <thead>
+          <tr>
+            <th>Donor</th>
+            <th>Blood Group</th>
+            <th>Date &amp; Slot</th>
+            <th>Center</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in schedules %}
+            <tr>
+              <td><strong>{{ s.donor_name }}</strong></td>
+              <td><span class="blood-tag">{{ s.blood_group }}</span></td>
+              <td>{{ s.scheduled_date }} ({{ s.time_slot }})</td>
+              <td>{{ s.center_name }}</td>
+              <td><span class="status-pill status-{{ s.status }}">{{ s.status|title }}</span></td>
+              <td>
+                {% if s.status == 'scheduled' %}
+                  <div class="btn-group">
+                    <form method="post" action="{{ url_for('admin.update_schedule_status', schedule_id=s.schedule_id) }}">
+                      <input type="hidden" name="status" value="completed">
+                      <button type="submit" class="btn btn-primary btn-xs">Complete (+1 Unit)</button>
+                    </form>
+                    <form method="post" action="{{ url_for('admin.update_schedule_status', schedule_id=s.schedule_id) }}"
+                          data-confirm="Cancel this donor appointment?">
+                      <input type="hidden" name="status" value="cancelled">
+                      <button type="submit" class="btn btn-outline btn-xs">Cancel</button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="muted">{{ s.status|title }}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="muted">No donor appointments yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<div class="tab-panel" data-tab-panel="donors">
+  <section class="card">
+    <div class="card-header-row">
+      <div>
+        <h2>Registered Donors Directory</h2>
+        <span class="muted">Search by blood group, city, or availability</span>
+      </div>
+      <input type="search" class="search-input" data-table-filter="donors-table" placeholder="Search donors...">
+    </div>
+    <div class="table-wrap">
+      <table id="donors-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Blood Group</th>
+            <th>City</th>
+            <th>Phone</th>
+            <th>Availability</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in donors %}
+            <tr>
+              <td><strong>{{ d.name }}</strong><br><small class="muted">{{ d.email }}</small></td>
+              <td><span class="blood-tag">{{ d.blood_group }}</span></td>
+              <td>{{ d.city or '—' }}</td>
+              <td>{{ d.phone or '—' }}</td>
+              <td>
+                <span class="status-pill {% if d.is_available %}pill-ok{% else %}pill-danger{% endif %}">
+                  {% if d.is_available %}Available{% else %}Unavailable{% endif %}
+                </span>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="muted">No registered donors yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

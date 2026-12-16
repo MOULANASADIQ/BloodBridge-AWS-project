@@ -1,0 +1,258 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  BloodBridge AWS Infrastructure: Amazon EC2 + Nginx HTTPS Gateway + Flask/Gunicorn +
+  Amazon DynamoDB tables + Emergency SNS Topic + Least-Privilege IAM Instance Profile.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+    Description: EC2 instance type for the Flask + Nginx server.
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Existing EC2 KeyPair name for SSH access.
+  AllowedSshCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Restrict to your public IP/32 in production (e.g., 203.0.113.10/32).
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Amazon Linux 2023 AMI resolved via AWS Systems Manager Parameter Store.
+
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BloodBridge_Users
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+        - AttributeName: role
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: role-index
+          KeySchema:
+            - AttributeName: role
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BloodBridge_Inventory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: blood_group
+          AttributeType: S
+      KeySchema:
+        - AttributeName: blood_group
+          KeyType: HASH
+
+  RequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BloodBridge_Requests
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: request_id
+          AttributeType: S
+        - AttributeName: recipient_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+      KeySchema:
+        - AttributeName: request_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: recipient-index
+          KeySchema:
+            - AttributeName: recipient_id
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: status-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  SchedulesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BloodBridge_Schedules
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: schedule_id
+          AttributeType: S
+        - AttributeName: donor_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: schedule_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: donor-index
+          KeySchema:
+            - AttributeName: donor_id
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BloodBridge_Notifications
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: notification_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: notification_id
+          KeyType: HASH
+
+  EmergencyAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: BloodBridgeEmergencyAlerts
+      DisplayName: BloodBridge Emergency Alerts
+
+  BloodBridgeEC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: BloodBridgeEC2Role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BloodBridgeDynamoDBAndSNS
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:DescribeTable
+                Resource:
+                  - !GetAtt UsersTable.Arn
+                  - !Sub "${UsersTable.Arn}/index/*"
+                  - !GetAtt InventoryTable.Arn
+                  - !GetAtt RequestsTable.Arn
+                  - !Sub "${RequestsTable.Arn}/index/*"
+                  - !GetAtt SchedulesTable.Arn
+                  - !Sub "${SchedulesTable.Arn}/index/*"
+                  - !GetAtt NotificationsTable.Arn
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref EmergencyAlertsTopic
+
+  BloodBridgeInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: BloodBridgeInstanceProfile
+      Roles:
+        - !Ref BloodBridgeEC2Role
+
+  WebSecurityGroup:
+    Type: AWS::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP/HTTPS web traffic and restricted SSH for BloodBridge EC2
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSshCidr
+
+  BloodBridgeEC2Instance:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - UsersTable
+      - InventoryTable
+      - RequestsTable
+      - SchedulesTable
+      - NotificationsTable
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      IamInstanceProfile: !Ref BloodBridgeInstanceProfile
+      SecurityGroupIds:
+        - !Ref WebSecurityGroup
+      Tags:
+        - Key: Name
+          Value: BloodBridge-Web-Server
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf update -y
+          dnf install -y python3 python3-pip nginx openssl git
+
+          mkdir -p /opt/bloodbridge /etc/nginx/ssl
+          openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+            -keyout /etc/nginx/ssl/bloodbridge.key \
+            -out /etc/nginx/ssl/bloodbridge.crt \
+            -subj "/CN=bloodbridge.local"
+
+          cat <<EOF > /opt/bloodbridge/.env
+          FLASK_ENV=production
+          STORAGE_BACKEND=dynamodb
+          AWS_REGION=${AWS::Region}
+          DDB_USERS_TABLE=BloodBridge_Users
+          DDB_INVENTORY_TABLE=BloodBridge_Inventory
+          DDB_REQUESTS_TABLE=BloodBridge_Requests
+          DDB_SCHEDULES_TABLE=BloodBridge_Schedules
+          DDB_NOTIFICATIONS_TABLE=BloodBridge_Notifications
+          SNS_TOPIC_ARN=${EmergencyAlertsTopic}
+          SESSION_COOKIE_SECURE=true
+          SECRET_KEY=$(openssl rand -hex 32)
+          EOF
+
+          systemctl enable nginx
+          systemctl start nginx
+
+Outputs:
+  EC2PublicIP:
+    Description: Public IP address of the BloodBridge EC2 server
+    Value: !GetAtt BloodBridgeEC2Instance.PublicIp
+  WebURL:
+    Description: HTTPS endpoint served via Nginx reverse proxy
+    Value: !Sub "https://${BloodBridgeEC2Instance.PublicIp}"
+  SNSTopicArn:
+    Description: SNS Topic ARN for emergency blood alerts
+    Value: !Ref EmergencyAlertsTopic
+  IAMRoleArn:
+    Description: IAM Role attached to EC2 for DynamoDB and SNS access
+    Value: !GetAtt BloodBridgeEC2Role.Arn

@@ -1,0 +1,36 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BloodBridgeDynamoDBAccess",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:DescribeTable"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Users",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Users/index/*",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Inventory",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Requests",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Requests/index/*",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Schedules",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Schedules/index/*",
+        "arn:aws:dynamodb:*:*:table/BloodBridge_Notifications"
+      ]
+    },
+    {
+      "Sid": "BloodBridgeEmergencySNS",
+      "Effect": "Allow",
+      "Action": [
+        "sns:Publish"
+      ],
+      "Resource": "arn:aws:sns:*:*:BloodBridgeEmergencyAlerts"
+    }
+  ]
+}

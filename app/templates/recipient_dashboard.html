@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Recipient Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Recipient Portal &mdash; {{ recipient.name }}</h1>
+    <p class="muted">Submit blood requests, trigger emergency alerts, and check live inventory.</p>
+  </div>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card">
+    <h2>Submit Blood Request</h2>
+    <p class="muted">Requests are routed directly to administrators and matching donors.</p>
+    <form method="post" action="{{ url_for('recipient.create_request') }}" class="form-stack mt-lg">
+      <div class="form-row">
+        <label>
+          Required Blood Group
+          <select name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}" {% if bg == recipient.blood_group %}selected{% endif %}>{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Units Needed
+          <input type="number" name="units_needed" min="1" max="20" value="1" required>
+        </label>
+      </div>
+      <label>
+        Urgency Level
+        <select id="urgency-select" name="urgency" required>
+          <option value="normal">Normal Request</option>
+          <option value="emergency">Emergency (Immediate Donor &amp; Admin Alert)</option>
+        </select>
+      </label>
+      <div id="urgency-callout" class="urgency-callout">
+        Emergency mode enabled: submitting will broadcast an immediate high-priority notification to matching donors and blood bank administrators.
+      </div>
+      <label>
+        Hospital / Clinic Name
+        <input type="text" name="hospital_name" required placeholder="City General Hospital">
+      </label>
+      <div class="form-row">
+        <label>
+          City
+          <input type="text" name="city" value="{{ recipient.city }}" placeholder="City">
+        </label>
+        <label>
+          Contact Phone
+          <input type="tel" name="contact_phone" value="{{ recipient.phone }}" placeholder="+1-555-0100">
+        </label>
+      </div>
+      <label>
+        Clinical Notes (optional)
+        <textarea name="notes" rows="2" placeholder="Ward/department or patient reference"></textarea>
+      </label>
+      <button id="request-submit-btn" type="submit" class="btn btn-primary">Submit Request</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="live-heading-row">
+      <h2>Available Blood Inventory</h2>
+      <span class="live-status-badge" title="Auto-updating every 10 seconds">
+        <span class="live-dot"></span>
+        <span class="live-status-text">LIVE</span>
+      </span>
+    </div>
+    <p id="sync-timestamp" class="muted">Auto-syncing current stock across all 8 blood groups</p>
+    <div class="mini-inventory-grid mt-lg">
+      {% for item in inventory %}
+        <div class="mini-inv-cell" data-mini-group="{{ item.blood_group }}">
+          <span class="blood-tag">{{ item.blood_group }}</span>
+          <strong>{{ item.units_available }} units</strong>
+        </div>
+      {% endfor %}
+    </div>
+
+    <h3 class="mt-lg">Request Updates</h3>
+    <ul class="notif-list">
+      {% for n in notifications %}
+        <li class="notif-item">
+          <strong>{{ n.title }}</strong>
+          <p>{{ n.message }}</p>
+        </li>
+      {% else %}
+        <li class="muted">No updates yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card mt-lg">
+  <div class="card-header-row">
+    <h2>My Blood Requests</h2>
+    <input type="search" class="search-input" data-table-filter="my-requests-table" placeholder="Filter requests...">
+  </div>
+  <div class="table-wrap">
+    <table id="my-requests-table">
+      <thead>
+        <tr>
+          <th>Urgency</th>
+          <th>Blood Group</th>
+          <th>Units</th>
+          <th>Hospital</th>
+          <th>Status</th>
+          <th>Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in my_requests %}
+          <tr>
+            <td>
+              <span class="badge {% if req.urgency == 'emergency' %}badge-emergency{% else %}badge-normal{% endif %}">
+                {{ req.urgency|upper }}
+              </span>
+            </td>
+            <td><span class="blood-tag">{{ req.blood_group }}</span></td>
+            <td><strong>{{ req.units_needed }}</strong></td>
+            <td>{{ req.hospital_name }} ({{ req.city }})</td>
+            <td><span class="status-pill status-{{ req.status }}">{{ req.status|title }}</span></td>
+            <td><small class="muted">{{ req.created_at[:19].replace('T', ' ') }} UTC</small></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="muted">No blood requests submitted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

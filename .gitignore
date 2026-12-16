@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
+instance/
+*.pem
+*.key
+*.crt

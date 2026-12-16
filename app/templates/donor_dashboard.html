@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Donor Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Donor Portal &mdash; {{ donor.name }}</h1>
+    <p class="muted">
+      Blood Group: <span class="blood-tag">{{ donor.blood_group }}</span> &bull;
+      City: {{ donor.city or 'Not set' }}
+    </p>
+  </div>
+  <form method="post" action="{{ url_for('donor.toggle_availability') }}">
+    <button type="submit" class="btn {% if donor.is_available %}btn-primary{% else %}btn-outline{% endif %}">
+      Status: {% if donor.is_available %}Available to Donate{% else %}Currently Unavailable{% endif %} (Toggle)
+    </button>
+  </form>
+</div>
+
+<div class="dashboard-grid">
+  <section class="card">
+    <h2>Schedule a Blood Donation</h2>
+    <p class="muted">Reserve a slot at your nearest collection center.</p>
+    <form method="post" action="{{ url_for('donor.create_schedule') }}" class="form-stack mt-lg">
+      <label>
+        Preferred Date
+        <input type="date" name="scheduled_date" data-min-today required>
+      </label>
+      <label>
+        Time Slot
+        <select name="time_slot" required>
+          <option value="09:00 - 11:00">09:00 - 11:00</option>
+          <option value="11:30 - 13:30">11:30 - 13:30</option>
+          <option value="14:00 - 16:00">14:00 - 16:00</option>
+          <option value="16:30 - 18:30">16:30 - 18:30</option>
+        </select>
+      </label>
+      <label>
+        Donation Center
+        <input type="text" name="center_name" required placeholder="Central Blood Bank - Downtown">
+      </label>
+      <button type="submit" class="btn btn-primary">Book Donation Slot</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-header-row">
+      <div>
+        <h2>Emergency Alerts for {{ donor.blood_group }}</h2>
+        <span class="muted">Requests needing your blood group</span>
+      </div>
+      <span class="badge badge-emergency">{{ matching_requests|length }} Match(es)</span>
+    </div>
+    {% if matching_requests %}
+      <ul class="emergency-list">
+        {% for req in matching_requests %}
+          <li>
+            <span class="blood-tag">{{ req.blood_group }}</span>
+            <div>
+              <strong>{{ req.units_needed }} unit(s)</strong> needed at {{ req.hospital_name }}
+              <small>{{ req.city }} &bull; Urgency: {{ req.urgency|upper }} &bull; Phone: {{ req.contact_phone }}</small>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No pending requests matching {{ donor.blood_group }} right now.</p>
+    {% endif %}
+
+    <h3 class="mt-lg">Notifications</h3>
+    <ul class="notif-list">
+      {% for n in notifications %}
+        <li class="notif-item notif-{{ n.urgency }}">
+          <strong>{{ n.title }}</strong>
+          <p>{{ n.message }}</p>
+        </li>
+      {% else %}
+        <li class="muted">No notifications yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card mt-lg">
+  <div class="card-header-row">
+    <h2>My Donation Appointments</h2>
+    <input type="search" class="search-input" data-table-filter="my-schedules-table" placeholder="Filter appointments...">
+  </div>
+  <div class="table-wrap">
+    <table id="my-schedules-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Time Slot</th>
+          <th>Center</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in schedules %}
+          <tr>
+            <td><strong>{{ s.scheduled_date }}</strong></td>
+            <td>{{ s.time_slot }}</td>
+            <td>{{ s.center_name }}</td>
+            <td><span class="status-pill status-{{ s.status }}">{{ s.status|title }}</span></td>
+            <td>
+              {% if s.status == 'scheduled' %}
+                <form method="post" action="{{ url_for('donor.cancel_schedule', schedule_id=s.schedule_id) }}"
+                      data-confirm="Cancel this donation appointment?">
+                  <button type="submit" class="btn btn-outline btn-xs">Cancel</button>
+                </form>
+              {% else %}
+                <span class="muted">&mdash;</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">You have not scheduled any donation appointments yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
